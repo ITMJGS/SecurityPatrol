@@ -762,7 +762,7 @@ async function kirimLaporan() {
 // Definisi tab: setiap tab hanya tampil jika user punya hak yang sesuai
 const TAB_DEFS = [
   { key: 'patroli', label: 'Patroli',      hak: 'patroli', view: 'patroliView' },
-  { key: 'users',   label: 'Kelola User',  hak: 'users',   view: 'tabUsersView' },
+  { key: 'users',   label: 'Kelola User',  hak: null,      view: 'tabUsersView' },
   { key: 'titik',   label: 'Titik & QR',   hak: 'titik',   view: 'tabTitikView' },
   { key: 'laporan', label: 'Laporan',      hak: 'laporan', view: 'tabLaporanView' }
 ];
@@ -770,12 +770,12 @@ const HAK_LIST = [
   ['patroli', 'Scan Patroli'],
   ['titik',   'Titik & QR'],
   ['laporan', 'Laporan'],
-  ['cetak',   'Cetak PDF'],
-  ['users',   'Lihat & Kelola User']
+  ['cetak',   'Cetak PDF']
 ];
 const hakLabel = keys => HAK_LIST.filter(([k]) => keys.includes(k)).map(([, l]) => l).join(', ') || 'Tidak ada';
 const hasHak = key => !!session && Array.isArray(session.hak) && session.hak.indexOf(key) !== -1;
-const allowedTabs = () => TAB_DEFS.filter(d => hasHak(d.hak));
+// Kelola User tersedia untuk semua user: admin kelola semua, supervisor melihat, petugas melihat akunnya sendiri
+const allowedTabs = () => TAB_DEFS.filter(d => !d.hak || hasHak(d.hak));
 
 function renderTabs() {
   const tabs = allowedTabs();
@@ -785,7 +785,7 @@ function renderTabs() {
 
 function switchTab(t) {
   const def = TAB_DEFS.find(d => d.key === t);
-  if (!def || !hasHak(def.hak)) return;      // cegah tab yang tidak punya hak
+  if (!def || (def.hak && !hasHak(def.hak))) return;      // cegah tab yang tidak punya hak
   if (t !== 'patroli') stopScan();           // matikan kamera saat pindah tab
   if (t === 'patroli' && items.length) warnPopup();      // ingatkan lagi saat kembali ke Patroli
   show($('patroliView'), t === 'patroli');
@@ -861,8 +861,8 @@ function cetakQr() {
   setTimeout(() => w.print(), 800);
 }
 let usersCache = [];
-function hakCheckboxesHtml(selected) {
-  return HAK_LIST.map(([k, label]) =>
+function hakCheckboxesHtml(selected, list = HAK_LIST) {
+  return list.map(([k, label]) =>
     `<label><input type="checkbox" value="${k}" ${selected.includes(k) ? 'checked' : ''}/> ${label}</label>`
   ).join('');
 }
@@ -883,27 +883,36 @@ function toggleUser(name) {
 }
 function renderUsers() {
   const isAdmin = session && session.role === 'admin';
-  // Admin bisa ubah PIN semua user; petugas hanya PIN sendiri; supervisor tidak bisa
-  const canPin = u => isAdmin || (session && session.role === 'petugas' && u.username === session.username);
+  const me = session && session.username;
+  // Admin mengelola semua user. Selain admin hanya bisa membuka kartu sendiri (lihat hak & ubah PIN).
+  const canOpen = u => isAdmin || u.username === me;
   $('userList').innerHTML = usersCache.map((u, i) => {
-    const open = u.username === openUserName;
+    const open = canOpen(u) && u.username === openUserName;
     return `
     <div class="item user-item">
-      <button class="user-head" onclick="toggleUser('${esc(u.username)}')" aria-expanded="${open}">
+      <button class="user-head" ${canOpen(u) ? `onclick="toggleUser('${esc(u.username)}')"` : 'disabled'} aria-expanded="${open}">
         <span class="user-name">${esc(u.username)} <span class="small">(${esc(u.role)})</span></span>
         <span class="user-status ${u.aktif ? 'on' : 'off'}">${u.aktif ? 'Aktif' : 'Belum aktif'}</span>
-        <span class="user-chev">${open ? '▾' : '▸'}</span>
+        ${canOpen(u) ? `<span class="user-chev">${open ? '▾' : '▸'}</span>` : ''}
       </button>
       ${open ? `
         <div class="user-body">
           ${isAdmin ? `<button class="${u.aktif ? 'danger' : ''}" style="width:auto;padding:6px 10px;font-size:12px"
             onclick="setAktif(${i}, ${!u.aktif})">${u.aktif ? 'Cabut Akses' : 'Beri Akses'}</button>` : ''}
+          ${isAdmin ? `<div class="row" style="margin-top:8px">
+            <select id="role-${i}" ${u.username === me ? 'disabled' : ''} style="font-size:13px;padding:7px 9px">
+              ${['petugas', 'supervisor', 'admin'].map(r => `<option value="${r}" ${r === u.role ? 'selected' : ''}>${r === 'petugas' ? 'Petugas' : r === 'supervisor' ? 'Supervisor' : 'Admin'}</option>`).join('')}
+            </select>
+            <button class="secondary" style="width:auto;font-size:12px;padding:7px 10px" ${u.username === me ? 'disabled' : ''} onclick="saveRole(${i})">Simpan Role</button>
+          </div>` : ''}
           ${u.role === 'admin'
             ? '<div class="small" style="margin-top:8px">Admin memiliki semua hak akses.</div>'
-            : u.role === 'supervisor'
-              ? '<div class="small" style="margin-top:8px">Hanya bisa melihat daftar user.</div>'
-              : `<div class="small" style="margin-top:8px">Hak akses: Scan Patroli, Laporan, Kelola User (akun sendiri).</div>`}
-          ${canPin(u) ? `<div class="row" style="margin-top:8px">
+            : isAdmin
+              ? `<div class="small" style="margin-top:8px">Hak akses:</div>
+                 <div class="hak-grid" id="hak-${i}">${hakCheckboxesHtml(u.hak)}</div>
+                 <button class="secondary" style="margin-top:8px;font-size:12px;padding:7px 10px;width:auto" onclick="saveHak(${i})">Simpan Hak</button>`
+              : `<div class="small" style="margin-top:8px">Hak akses: ${esc(hakLabel(u.hak))}</div>`}
+          ${canOpen(u) ? `<div class="row" style="margin-top:8px">
             <input id="pin-${i}" inputmode="numeric" placeholder="PIN baru (4–8 digit)" style="font-size:13px;padding:7px 9px" />
             <button class="secondary" style="width:auto;font-size:12px;padding:7px 10px" onclick="changePin(${i})">Ubah PIN</button>
           </div>` : ''}
@@ -912,11 +921,21 @@ function renderUsers() {
   }).join('') || '<p class="small">Belum ada user.</p>';
 }
 async function addUser() {
+  const role = $('nRole').value;
   const hak = checkedHak('nHakGrid');
-  const r = await api('addUser', { newUsername: $('nUser').value, newPin: $('nPin').value, newRole: $('nRole').value, newHak: hak });
+  if (role !== 'admin' && !hak.includes('cetak')) hak.push('cetak');
+  const r = await api('addUser', { newUsername: $('nUser').value, newPin: $('nPin').value, newRole: role, newHak: hak });
   if (!r.ok) return showMsg($('userMsg'), r.error, false);
   showMsg($('userMsg'), 'User ditambahkan dan diberi akses.', true);
   $('nUser').value = ''; $('nPin').value = '';
+  loadUsers();
+}
+async function saveRole(i) {
+  const newRole = $('role-' + i).value;
+  const username = usersCache[i].username;
+  const r = await api('setRole', { targetUsername: username, newRole });
+  if (!r.ok) return toast(r.error);
+  toast('Role ' + username + ' diubah menjadi ' + newRole + '.');
   loadUsers();
 }
 async function setAktif(i, aktif) {
@@ -949,6 +968,7 @@ async function loadLaporan() {
   if (!r.ok) return $('laporanList').innerHTML = `<div class="msg err">${esc(r.error)}</div>`;
   if (!$('laporanTgl').value) $('laporanTgl').value = dateKeyJakarta(new Date());
   laporanCache = r.laporan;
+  show($('pdfBtn'), hasHak('cetak'));
   renderLaporan();
 }
 
@@ -1138,7 +1158,7 @@ function stopBeepLoop() {
 }
 function startPolling() {
   stopPolling();
-  if (!hasHak('users') || session.role !== 'admin') return;
+  if (session.role !== 'admin') return;
   checkPendaftar();
   pollTimer = setInterval(checkPendaftar, 20000);
 }
@@ -1146,7 +1166,7 @@ function stopPolling() {
   if (pollTimer) { clearInterval(pollTimer); pollTimer = null; }
 }
 async function checkPendaftar() {
-  if (!session || !hasHak('users')) return;
+  if (!session || session.role !== 'admin') return;
   const r = await api('listUsers');
   if (!r.ok) return;
   const pending = r.users.filter(u => !u.aktif && u.role !== 'admin').map(u => u.username);
@@ -1174,7 +1194,8 @@ function openUsersFromNotif() { closeNotif(); switchTab('users'); }
 /* ============ INIT ============ */
 (function init() {
   if (API_URL.startsWith('PASTE_')) show($('configNotice'), true);
-  $('nHakGrid').innerHTML = hakCheckboxesHtml(['patroli', 'laporan', 'cetak', 'users']);
+  // Cetak PDF tidak ditampilkan di form ini; otomatis diberikan ke user baru (lihat addUser)
+  $('nHakGrid').innerHTML = hakCheckboxesHtml(['patroli', 'laporan'], HAK_LIST.filter(([k]) => k !== 'cetak'));
   show($('nHakWrap'), $('nRole').value !== 'admin');
   const saved = localStorage.getItem(SESSION_KEY);
   if (saved) {
