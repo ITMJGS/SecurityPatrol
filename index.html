@@ -886,6 +886,8 @@ function renderUsers() {
   const me = session && session.username;
   // Admin mengelola semua user. Selain admin hanya bisa membuka kartu sendiri (lihat hak & ubah PIN).
   const canOpen = u => isAdmin || u.username === me;
+  // Petugas & supervisor langsung melihat kartu akunnya sendiri (termasuk kolom ubah PIN)
+  if (!isAdmin && me && openUserName === null) openUserName = me;
   $('userList').innerHTML = usersCache.map((u, i) => {
     const open = canOpen(u) && u.username === openUserName;
     return `
