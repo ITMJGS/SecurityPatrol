@@ -75,7 +75,7 @@
   .foto-thumb img { width:100%; height:100%; object-fit:cover; border-radius:8px; border:1px solid #e2e8f0; }
   .foto-thumb button { position:absolute; top:2px; right:2px; width:auto; padding:2px 7px; font-size:12px; border-radius:999px; background:rgba(0,0,0,.6); }
   /* ---- Halaman patroli ---- */
-  .patrol { padding-bottom:90px; }
+  #kameraCard #reader { width:75%; margin:0 auto; }   /* tinggi kamera 3/4 dari sebelumnya */
   .pt-head { display:flex; justify-content:space-between; flex-wrap:wrap; gap:4px; font-size:14px; }
   .pt-progress-row { display:flex; justify-content:space-between; align-items:baseline; margin-top:10px; }
   .pt-count { font-size:20px; font-weight:700; }
@@ -91,8 +91,7 @@
   button.cp.st-aman { border-color:var(--ok); background:#f0fdf4; }
   button.cp.st-temuan { border-color:var(--warn); background:#fffbeb; }
   button.cp.st-tl { border-color:var(--danger); background:#fef2f2; }
-  .bottom-bar { position:fixed; bottom:0; left:50%; transform:translateX(-50%); width:100%; max-width:640px; background:#fff; padding:10px 16px; display:flex; gap:10px; box-shadow:0 -2px 8px rgba(0,0,0,.08); z-index:20; }
-  @media (min-width:768px) { .bottom-bar { max-width:960px; } }
+  .bottom-bar { display:flex; gap:10px; margin:14px 0 8px; }
   .bottom-bar > button { flex:1; width:auto; }
   .bottom-bar .batal { background:#fee2e2; color:#dc2626; }
   .bottom-bar .kirim { background:var(--ok); }
@@ -306,7 +305,7 @@ async function doLogin() {
     const r = await api_raw('login', { username, pin });
     if (!r.ok) return showMsg($('loginMsg'), r.error, false);
     session = { username: r.username, role: r.role, hak: r.hak || [], pin };
-    sessionStorage.setItem(SESSION_KEY, JSON.stringify(session));
+    localStorage.setItem(SESSION_KEY, JSON.stringify(session));
     // Minta izin notifikasi browser (hanya saat klik login)
     if ('Notification' in window && Notification.permission === 'default') Notification.requestPermission();
     enterApp();
@@ -337,9 +336,12 @@ async function api_raw(action, body) {
   return res.json();
 }
 function logout() {
+  if (items.length && !confirm('Anda masih punya patroli yang belum dikirim. Keluar akan menghapus data patroli ini. Lanjutkan?')) return;
   stopScan();
   stopPolling();
-  session = null; items = []; mulaiPatroli = null; sessionStorage.removeItem(SESSION_KEY);
+  draftReady = false;
+  draftDB.del('patroli').catch(() => {});
+  session = null; items = []; mulaiPatroli = null; localStorage.removeItem(SESSION_KEY);
   show($('loginView'), true); show($('patroliView'), false); show($('adminView'), false); show($('adminTabs'), false); show($('noAccessView'), false);
   show($('logoutBtn'), false); $('whoLabel').textContent = '';
 }
@@ -354,6 +356,8 @@ function enterApp() {
   const tabs = allowedTabs();
   show($('noAccessView'), tabs.length === 0);
   startPolling();
+  if (!history.state || !history.state.sp) pushGuard();
+  restoreDraft();
   if (tabs.length) switchTab(tabs[0].key);
 }
 
@@ -404,7 +408,7 @@ async function onQrScanned(text) {
     if (!r.ok) return showMsg($('scanMsg'), r.error, false);
     if (items.some(i => i.kode === r.kode)) return showMsg($('scanMsg'), 'Titik ' + r.lokasi + ' sudah di-scan.', false);
     pendingKode = r.kode;
-    if (!mulaiPatroli) mulaiPatroli = new Date().toISOString();
+    if (!mulaiPatroli) { mulaiPatroli = new Date().toISOString(); saveDraft(); }
     renderMulai();
     $('formKode').textContent = r.lokasi;
     $('fLokasi').value = r.lokasi;
@@ -528,6 +532,7 @@ function renderItems() {
   $('kirimBtn').disabled = done === 0;
   $('kirimBtn').textContent = 'Kirim (' + done + '/' + total + ')';
   renderChecklist();
+  saveDraft();
 }
 function kondisiCls(k) {
   return k === 'Ada Temuan' ? 'st-temuan' : k === 'Perlu Tindak Lanjut' ? 'st-tl' : 'st-aman';
@@ -561,6 +566,61 @@ function batalkanPatroli() {
   renderItems();
   renderMulai();
 }
+
+/* ============ PENYIMPANAN PATROLI (lanjut setelah layar mati / app ditutup) ============ */
+// IndexedDB dipakai karena foto bisa terlalu besar untuk localStorage
+const draftDB = {
+  open() {
+    return new Promise((res, rej) => {
+      const r = indexedDB.open('securitypatrol', 1);
+      r.onupgradeneeded = () => r.result.createObjectStore('kv');
+      r.onsuccess = () => res(r.result);
+      r.onerror = () => rej(r.error);
+    });
+  },
+  async run(mode, fn) {
+    const db = await this.open();
+    return new Promise((res, rej) => {
+      const tx = db.transaction('kv', mode);
+      const req = fn(tx.objectStore('kv'));
+      tx.oncomplete = () => { db.close(); res(req ? req.result : undefined); };
+      tx.onerror = () => rej(tx.error);
+    });
+  },
+  get(k) { return this.run('readonly', s => s.get(k)); },
+  set(k, v) { return this.run('readwrite', s => s.put(v, k)); },
+  del(k) { return this.run('readwrite', s => s.delete(k)); }
+};
+let draftReady = false;      // draft hanya ditulis setelah draft lama selesai dibaca
+
+async function saveDraft() {
+  if (!draftReady || !session) return;
+  try {
+    if (!items.length && !mulaiPatroli) await draftDB.del('patroli');
+    else await draftDB.set('patroli', { username: session.username, items, mulaiPatroli });
+  } catch (e) { /* penyimpanan tidak tersedia: patroli tetap jalan di layar */ }
+}
+async function restoreDraft() {
+  draftReady = false;
+  try {
+    const d = await draftDB.get('patroli');
+    if (d && session && d.username === session.username) {
+      items = Array.isArray(d.items) ? d.items : [];
+      mulaiPatroli = d.mulaiPatroli || null;
+      if (items.length) showMsg($('kirimMsg'), 'Patroli Anda sebelumnya belum dikirim. Lanjutkan dari daftar di bawah.', true);
+    }
+  } catch (e) { /* lanjut tanpa draft */ }
+  draftReady = true;
+  renderMulai();
+  renderItems();
+}
+// Tombol back tidak keluar dari aplikasi saat login; gunakan tombol Keluar
+function pushGuard() { history.pushState({ sp: 1 }, ''); }
+window.addEventListener('popstate', () => {
+  if (!session) return;
+  pushGuard();
+  showMsg($('kirimMsg'), 'Untuk keluar, gunakan tombol Keluar. Patroli Anda tetap tersimpan.', true);
+});
 
 /* ============ DAFTAR TITIK AKTIF (checklist patroli) ============ */
 let titikAktif = [];
@@ -737,7 +797,7 @@ async function changePin(i) {
   // Jika admin mengganti PIN sendiri, perbarui sesi agar permintaan berikutnya tetap valid
   if (session && username === session.username) {
     session.pin = pin;
-    sessionStorage.setItem(SESSION_KEY, JSON.stringify(session));
+    localStorage.setItem(SESSION_KEY, JSON.stringify(session));
   }
   $('pin-' + i).value = '';
   alert('PIN ' + username + ' sudah diubah.');
@@ -948,11 +1008,11 @@ function openUsersFromNotif() { closeNotif(); switchTab('users'); }
 (function init() {
   if (API_URL.startsWith('PASTE_')) show($('configNotice'), true);
   $('nHakGrid').innerHTML = hakCheckboxesHtml(['patroli']);
-  const saved = sessionStorage.getItem(SESSION_KEY);
+  const saved = localStorage.getItem(SESSION_KEY);
   if (saved) {
     session = JSON.parse(saved);
     // Sesi lama (sebelum ada hak akses) dipaksa login ulang agar hak ikut termuat
-    if (!Array.isArray(session.hak)) { session = null; sessionStorage.removeItem(SESSION_KEY); }
+    if (!Array.isArray(session.hak)) { session = null; localStorage.removeItem(SESSION_KEY); }
     else enterApp();
   }
 })();
