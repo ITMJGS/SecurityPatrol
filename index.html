@@ -257,8 +257,11 @@
         <div><label>PIN</label><input id="nPin" inputmode="numeric" /></div>
       </div>
       <label>Role</label>
-      <select id="nRole"><option value="petugas">Petugas</option><option value="supervisor">Supervisor</option><option value="admin">Admin</option></select>
-      <div class="hak-grid hidden" id="nHakGrid"></div>
+      <select id="nRole" onchange="show($('nHakWrap'), this.value !== 'admin')"><option value="petugas">Petugas</option><option value="supervisor">Supervisor</option><option value="admin">Admin</option></select>
+      <div id="nHakWrap" class="hidden">
+        <label>Hak akses</label>
+        <div class="hak-grid" id="nHakGrid"></div>
+      </div>
       <div style="margin-top:12px"><button onclick="addUser()">Tambah & Beri Akses</button></div>
       </div>
       <div id="userMsg" class="msg hidden"></div>
@@ -285,7 +288,7 @@
       <div class="row" style="margin-bottom:12px">
         <input type="date" id="laporanTgl" onchange="renderLaporan()" />
         <button class="secondary" style="width:auto;white-space:nowrap" onclick="setSemuaTanggal()">Semua tanggal</button>
-        <button style="width:auto;white-space:nowrap" onclick="exportLaporanPdf()">Export PDF</button>
+        <button id="pdfBtn" style="width:auto;white-space:nowrap" onclick="exportLaporanPdf()">Export PDF</button>
       </div>
       <div id="laporanList"></div>
       <div style="margin-top:10px"><button class="secondary" onclick="loadLaporan()">Muat Ulang</button></div>
@@ -767,8 +770,10 @@ const HAK_LIST = [
   ['patroli', 'Scan Patroli'],
   ['titik',   'Titik & QR'],
   ['laporan', 'Laporan'],
-  ['users',   'Kelola User']
+  ['cetak',   'Cetak PDF'],
+  ['users',   'Lihat & Kelola User']
 ];
+const hakLabel = keys => HAK_LIST.filter(([k]) => keys.includes(k)).map(([, l]) => l).join(', ') || 'Tidak ada';
 const hasHak = key => !!session && Array.isArray(session.hak) && session.hak.indexOf(key) !== -1;
 const allowedTabs = () => TAB_DEFS.filter(d => hasHak(d.hak));
 
@@ -1169,7 +1174,8 @@ function openUsersFromNotif() { closeNotif(); switchTab('users'); }
 /* ============ INIT ============ */
 (function init() {
   if (API_URL.startsWith('PASTE_')) show($('configNotice'), true);
-  $('nHakGrid').innerHTML = hakCheckboxesHtml(['patroli']);
+  $('nHakGrid').innerHTML = hakCheckboxesHtml(['patroli', 'laporan', 'cetak', 'users']);
+  show($('nHakWrap'), $('nRole').value !== 'admin');
   const saved = localStorage.getItem(SESSION_KEY);
   if (saved) {
     session = JSON.parse(saved);
