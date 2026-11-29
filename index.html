@@ -203,9 +203,6 @@
       <div class="pt-bar"><div id="progressBar"></div></div>
     </div>
 
-    <div id="warnKeluar" class="msg err hidden" style="margin:0 0 12px">
-      ⚠️ <b>Jangan tekan Keluar sebelum mengirim laporan.</b> Hasil patroli yang belum dikirim akan hilang.
-    </div>
     <button id="startScanBtn" class="btn-amber" style="margin-bottom:14px" onclick="toggleKamera()">Buka Kamera</button>
 
     <div class="card hidden" id="kameraCard">
@@ -622,6 +619,16 @@ function renderMulai() {
     ? new Date(mulaiPatroli).toLocaleString('id-ID', { timeZone: 'Asia/Jakarta' })
     : 'Belum dimulai';
 }
+let warnShown = false;
+// Peringatan tampil sebagai pop up 3 detik (sekali per sesi patroli)
+function warnPopup() {
+  warnShown = true;
+  const el = document.createElement('div');
+  el.className = 'toast toast-warn';
+  el.innerHTML = '<span class="toast-icon">!</span><span class="toast-text">Jangan tekan Keluar sebelum mengirim laporan. Hasil yang belum dikirim akan hilang.</span>';
+  document.body.appendChild(el);
+  setTimeout(() => { el.classList.add('toast-out'); setTimeout(() => el.remove(), 300); }, 3000);
+}
 function renderItems() {
   const total = titikAktif.length;
   const done = items.length;
@@ -629,7 +636,8 @@ function renderItems() {
   $('progressBar').style.width = (total ? Math.round(done / total * 100) : 0) + '%';
   $('kirimBtn').disabled = done === 0;
   $('kirimBtn').textContent = 'Kirim (' + done + '/' + total + ')';
-  show($('warnKeluar'), done > 0);
+  if (done > 0 && !warnShown) warnPopup();
+  if (done === 0) warnShown = false;
   renderChecklist();
   saveDraft();
 }
@@ -773,6 +781,7 @@ function switchTab(t) {
   const def = TAB_DEFS.find(d => d.key === t);
   if (!def || !hasHak(def.hak)) return;      // cegah tab yang tidak punya hak
   if (t !== 'patroli') stopScan();           // matikan kamera saat pindah tab
+  if (t === 'patroli' && items.length) warnPopup();      // ingatkan lagi saat kembali ke Patroli
   show($('patroliView'), t === 'patroli');
   show($('adminView'), t !== 'patroli');
   TAB_DEFS.forEach(d => {
