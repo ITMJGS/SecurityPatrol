@@ -53,6 +53,16 @@
   .chip { display:inline-block; padding:3px 9px; border-radius:999px; background:#e0e7ff; color:#3730a3; font-size:12px; text-decoration:none; margin:2px 4px 2px 0; }
   .notif-overlay { position:fixed; inset:0; background:rgba(15,23,42,.5); display:flex; align-items:center; justify-content:center; z-index:50; padding:16px; }
   .notif-box { background:#fff; border-radius:14px; padding:20px; max-width:360px; width:100%; box-shadow:0 10px 30px rgba(0,0,0,.25); }
+  .logout-overlay { position:fixed; inset:0; background:rgba(2,6,23,.7); backdrop-filter:blur(4px); display:flex; align-items:center; justify-content:center; z-index:60; padding:20px; }
+  .logout-box { position:relative; overflow:hidden; width:100%; max-width:340px; border-radius:20px; padding:28px 22px 22px; text-align:center; color:#fff; background:radial-gradient(circle at 50% 0%, #dc2626 0%, rgba(220,38,38,0) 55%), linear-gradient(160deg, #0f172a 0%, #1e293b 100%); box-shadow:0 20px 50px rgba(0,0,0,.45); }
+  .logout-icon { width:64px; height:64px; margin:0 auto 14px; border-radius:50%; display:flex; align-items:center; justify-content:center; font-size:30px; background:#dc2626; box-shadow:0 0 0 8px rgba(220,38,38,.25); }
+  .logout-box h2 { margin:0 0 8px; font-size:20px; color:#fff; }
+  .logout-box p { margin:0 0 22px; font-size:15px; line-height:1.5; color:#cbd5e1; }
+  .logout-box .count { color:#fbbf24; font-weight:700; }
+  .logout-actions { display:grid; gap:10px; }
+  .logout-actions button { margin:0; width:100%; padding:13px; border-radius:12px; font-size:15px; font-weight:600; border:0; cursor:pointer; }
+  .logout-stay { background:#fff; color:#0f172a; }
+  .logout-exit { background:transparent; color:#fca5a5; border:1px solid rgba(252,165,165,.4) !important; }
   .titik-grid { display:grid; grid-template-columns:repeat(2, 1fr); gap:10px; }
   @media (min-width:768px) {
     .titik-grid { grid-template-columns:repeat(4, 1fr); }
@@ -254,6 +264,19 @@
   </section>
 </main>
 
+<!-- Konfirmasi keluar saat patroli belum dikirim -->
+<div id="logoutOverlay" class="logout-overlay hidden">
+  <div class="logout-box">
+    <div class="logout-icon">⚠️</div>
+    <h2>Patroli belum dikirim</h2>
+    <p><span class="count" id="logoutCount"></span> titik belum dikirim. Jika keluar sekarang, hasilnya akan hilang.</p>
+    <div class="logout-actions">
+      <button class="logout-stay" onclick="answerLogout(false)">Kembali kirim laporan</button>
+      <button class="logout-exit" onclick="answerLogout(true)">Tetap keluar</button>
+    </div>
+  </div>
+</div>
+
 <!-- Popup pendaftar baru (admin) -->
 <div id="notifOverlay" class="notif-overlay hidden">
   <div class="notif-box">
@@ -338,8 +361,18 @@ async function api_raw(action, body) {
   const res = await fetch(API_URL, { method:'POST', headers:{'Content-Type':'text/plain;charset=utf-8'}, body: JSON.stringify({ action, ...body }) });
   return res.json();
 }
-function logout() {
-  if (items.length && !confirm('PERINGATAN: ' + items.length + ' titik patroli belum dikirim. Jika Anda keluar, hasil patroli ini akan HILANG. Yakin ingin keluar?')) return;
+let logoutResolve = null;
+function answerLogout(keluar) {
+  show($('logoutOverlay'), false);
+  if (logoutResolve) { logoutResolve(keluar); logoutResolve = null; }
+}
+function askLogout(count) {
+  $('logoutCount').textContent = count;
+  show($('logoutOverlay'), true);
+  return new Promise(resolve => { logoutResolve = resolve; });
+}
+async function logout() {
+  if (items.length && !(await askLogout(items.length))) return;
   stopScan();
   stopPolling();
   draftReady = false;
