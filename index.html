@@ -162,6 +162,9 @@
       <div class="pt-bar"><div id="progressBar"></div></div>
     </div>
 
+    <div id="warnKeluar" class="msg err hidden" style="margin:0 0 12px">
+      ⚠️ <b>Jangan tekan Keluar sebelum mengirim laporan.</b> Hasil patroli yang belum dikirim akan hilang.
+    </div>
     <button id="startScanBtn" class="btn-amber" style="margin-bottom:14px" onclick="toggleKamera()">Buka Kamera</button>
 
     <div class="card hidden" id="kameraCard">
@@ -336,7 +339,7 @@ async function api_raw(action, body) {
   return res.json();
 }
 function logout() {
-  if (items.length && !confirm('Anda masih punya patroli yang belum dikirim. Keluar akan menghapus data patroli ini. Lanjutkan?')) return;
+  if (items.length && !confirm('PERINGATAN: ' + items.length + ' titik patroli belum dikirim. Jika Anda keluar, hasil patroli ini akan HILANG. Yakin ingin keluar?')) return;
   stopScan();
   stopPolling();
   draftReady = false;
@@ -531,6 +534,7 @@ function renderItems() {
   $('progressBar').style.width = (total ? Math.round(done / total * 100) : 0) + '%';
   $('kirimBtn').disabled = done === 0;
   $('kirimBtn').textContent = 'Kirim (' + done + '/' + total + ')';
+  show($('warnKeluar'), done > 0);
   renderChecklist();
   saveDraft();
 }
