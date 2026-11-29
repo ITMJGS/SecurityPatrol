@@ -257,7 +257,7 @@
         <div><label>PIN</label><input id="nPin" inputmode="numeric" /></div>
       </div>
       <label>Role</label>
-      <select id="nRole"><option value="petugas">Petugas</option><option value="admin">Admin</option></select>
+      <select id="nRole"><option value="petugas">Petugas</option><option value="supervisor">Supervisor</option><option value="admin">Admin</option></select>
       <div class="hak-grid hidden" id="nHakGrid"></div>
       <div style="margin-top:12px"><button onclick="addUser()">Tambah & Beri Akses</button></div>
       </div>
@@ -878,6 +878,8 @@ function toggleUser(name) {
 }
 function renderUsers() {
   const isAdmin = session && session.role === 'admin';
+  // Admin bisa ubah PIN semua user; petugas hanya PIN sendiri; supervisor tidak bisa
+  const canPin = u => isAdmin || (session && session.role === 'petugas' && u.username === session.username);
   $('userList').innerHTML = usersCache.map((u, i) => {
     const open = u.username === openUserName;
     return `
@@ -893,11 +895,13 @@ function renderUsers() {
             onclick="setAktif(${i}, ${!u.aktif})">${u.aktif ? 'Cabut Akses' : 'Beri Akses'}</button>` : ''}
           ${u.role === 'admin'
             ? '<div class="small" style="margin-top:8px">Admin memiliki semua hak akses.</div>'
-            : `<div class="small" style="margin-top:8px">Hak akses: Scan Patroli, Laporan, Kelola User (akun sendiri).</div>`}
-          <div class="row" style="margin-top:8px">
+            : u.role === 'supervisor'
+              ? '<div class="small" style="margin-top:8px">Hanya bisa melihat daftar user.</div>'
+              : `<div class="small" style="margin-top:8px">Hak akses: Scan Patroli, Laporan, Kelola User (akun sendiri).</div>`}
+          ${canPin(u) ? `<div class="row" style="margin-top:8px">
             <input id="pin-${i}" inputmode="numeric" placeholder="PIN baru (4–8 digit)" style="font-size:13px;padding:7px 9px" />
             <button class="secondary" style="width:auto;font-size:12px;padding:7px 10px" onclick="changePin(${i})">Ubah PIN</button>
-          </div>
+          </div>` : ''}
         </div>` : ''}
     </div>`;
   }).join('') || '<p class="small">Belum ada user.</p>';
