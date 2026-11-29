@@ -53,6 +53,17 @@
   .chip { display:inline-block; padding:3px 9px; border-radius:999px; background:#e0e7ff; color:#3730a3; font-size:12px; text-decoration:none; margin:2px 4px 2px 0; }
   .notif-overlay { position:fixed; inset:0; background:rgba(15,23,42,.5); display:flex; align-items:center; justify-content:center; z-index:50; padding:16px; }
   .notif-box { background:#fff; border-radius:14px; padding:20px; max-width:360px; width:100%; box-shadow:0 10px 30px rgba(0,0,0,.25); }
+  .confirm-overlay { position:fixed; inset:0; background:rgba(2,6,23,.6); backdrop-filter:blur(3px); display:flex; align-items:center; justify-content:center; z-index:65; padding:20px; }
+  .confirm-box { width:100%; max-width:340px; background:#fff; border-radius:22px; padding:26px 22px 20px; text-align:center; box-shadow:0 24px 60px rgba(2,6,23,.4); animation:confirmIn .3s cubic-bezier(.2,.9,.3,1.1) both; }
+  @keyframes confirmIn { from { opacity:0; transform:scale(.9); } to { opacity:1; transform:scale(1); } }
+  .confirm-icon { width:68px; height:68px; margin:0 auto 14px; border-radius:50%; display:flex; align-items:center; justify-content:center; font-size:32px; background:linear-gradient(135deg,#bfdbfe,#e0e7ff); }
+  .confirm-box h2 { margin:0 0 8px; font-size:20px; color:#0f172a; }
+  .confirm-box p { margin:0 0 22px; font-size:15px; line-height:1.5; color:#475569; }
+  .confirm-actions { display:grid; grid-template-columns:1fr 1fr; gap:10px; }
+  .confirm-actions button { margin:0; width:100%; padding:13px 8px; border-radius:14px; font-size:15px; font-weight:700; border:0; cursor:pointer; }
+  .confirm-cancel { background:#f1f5f9; color:#334155; }
+  .confirm-ok { background:linear-gradient(135deg,#16a34a,#15803d); color:#fff; box-shadow:0 8px 18px rgba(22,163,74,.35); }
+  .confirm-ok.danger { background:linear-gradient(135deg,#ef4444,#b91c1c); box-shadow:0 8px 18px rgba(220,38,38,.35); }
   .toast { position:fixed; top:16px; left:50%; transform:translateX(-50%); z-index:70; display:flex; align-items:center; gap:12px; min-width:240px; max-width:calc(100% - 32px); padding:14px 18px 14px 14px; border-radius:16px; color:#fff; font-size:15px; font-weight:500; box-shadow:0 14px 34px rgba(2,6,23,.35); background:linear-gradient(135deg,#0f172a,#1e3a8a); animation:toastIn .35s cubic-bezier(.2,.9,.3,1.2) both; }
   .toast.toast-warn { background:linear-gradient(135deg,#7f1d1d,#dc2626); }
   .toast.toast-out { animation:toastOut .3s ease-in both; }
@@ -284,6 +295,19 @@
   </section>
 </main>
 
+<!-- Konfirmasi umum (kirim, hapus titik, batalkan) -->
+<div id="confirmOverlay" class="confirm-overlay hidden">
+  <div class="confirm-box">
+    <div class="confirm-icon" id="confirmIcon">📨</div>
+    <h2 id="confirmTitle"></h2>
+    <p id="confirmMsg"></p>
+    <div class="confirm-actions">
+      <button class="confirm-cancel" id="confirmCancel" onclick="answerConfirm(false)">Batal</button>
+      <button class="confirm-ok" id="confirmOk" onclick="answerConfirm(true)">OK</button>
+    </div>
+  </div>
+</div>
+
 <!-- Konfirmasi keluar saat patroli belum dikirim -->
 <div id="logoutOverlay" class="logout-overlay hidden">
   <div class="logout-box">
@@ -382,6 +406,22 @@ async function api_raw(action, body) {
   const res = await fetch(API_URL, { method:'POST', headers:{'Content-Type':'text/plain;charset=utf-8'}, body: JSON.stringify({ action, ...body }) });
   return res.json();
 }
+let confirmResolve = null;
+function answerConfirm(ok) {
+  show($('confirmOverlay'), false);
+  if (confirmResolve) { confirmResolve(ok); confirmResolve = null; }
+}
+function askConfirm({ title, message, okText = 'OK', cancelText = 'Batal', danger = false }) {
+  $('confirmTitle').textContent = title;
+  $('confirmMsg').textContent = message;
+  $('confirmOk').textContent = okText;
+  $('confirmCancel').textContent = cancelText;
+  $('confirmIcon').textContent = danger ? '🗑️' : '📨';
+  $('confirmOk').className = 'confirm-ok' + (danger ? ' danger' : '');
+  show($('confirmOverlay'), true);
+  return new Promise(resolve => { confirmResolve = resolve; });
+}
+
 let logoutResolve = null;
 function answerLogout(keluar) {
   show($('logoutOverlay'), false);
@@ -611,14 +651,14 @@ function renderChecklist() {
       : `<div class="cp"><span>${esc(t.lokasi)}</span><small>belum</small></div>`;
   }).join('')}</div>`;
 }
-function hapusDariChecklist(kode) {
+async function hapusDariChecklist(kode) {
   const idx = items.findIndex(i => i.kode === kode);
   if (idx < 0) return;
-  if (confirm('Hapus titik ini dari patroli?')) removeItem(idx);
+  if (await askConfirm({ title: 'Hapus titik ini?', message: 'Titik ini akan dihapus dari daftar patroli.', okText: 'Hapus', danger: true })) removeItem(idx);
 }
-function batalkanPatroli() {
+async function batalkanPatroli() {
   if (!items.length && !pendingKode) return;
-  if (!confirm('Batalkan patroli dan hapus semua titik yang sudah di-scan?')) return;
+  if (!(await askConfirm({ title: 'Batalkan patroli?', message: 'Semua titik yang sudah di-scan akan dihapus dan tidak bisa dikembalikan.', okText: 'Ya, batalkan', cancelText: 'Lanjut patroli', danger: true }))) return;
   items = [];
   mulaiPatroli = null;
   cancelForm();
@@ -693,7 +733,7 @@ async function loadTitikAktif() {
 /* ============ KIRIM LAPORAN ============ */
 async function kirimLaporan() {
   if (!items.length) return;
-  if (!confirm('Kirim laporan dengan ' + items.length + ' titik?')) return;
+  if (!(await askConfirm({ title: 'Kirim laporan?', message: 'Laporan akan dikirim dengan ' + items.length + ' titik.', okText: 'Kirim', cancelText: 'Periksa lagi' }))) return;
   $('kirimBtn').disabled = true;
   try {
     const r = await api('submitPatroli', { items, mulaiPatroli });
