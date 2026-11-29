@@ -53,6 +53,14 @@
   .chip { display:inline-block; padding:3px 9px; border-radius:999px; background:#e0e7ff; color:#3730a3; font-size:12px; text-decoration:none; margin:2px 4px 2px 0; }
   .notif-overlay { position:fixed; inset:0; background:rgba(15,23,42,.5); display:flex; align-items:center; justify-content:center; z-index:50; padding:16px; }
   .notif-box { background:#fff; border-radius:14px; padding:20px; max-width:360px; width:100%; box-shadow:0 10px 30px rgba(0,0,0,.25); }
+  .user-item { padding:0; overflow:hidden; }
+  .user-head { display:flex; align-items:center; gap:8px; width:100%; margin:0; padding:14px 16px; background:#fff; color:#0f172a; border:0; border-radius:0; font-size:16px; text-align:left; cursor:pointer; }
+  .user-name { flex:1; font-weight:600; }
+  .user-status { font-size:12px; padding:3px 9px; border-radius:999px; }
+  .user-status.on { background:#dcfce7; color:#166534; }
+  .user-status.off { background:#f1f5f9; color:#475569; }
+  .user-chev { color:#64748b; font-size:14px; }
+  .user-body { padding:0 16px 16px; border-top:1px solid #e2e8f0; padding-top:12px; }
   .notif-alert { text-align:center; border-top:6px solid #dc2626; animation: notifPulse 1.2s ease-in-out infinite; }
   .notif-badge { width:60px; height:60px; margin:0 auto 10px; border-radius:50%; background:#fee2e2; display:flex; align-items:center; justify-content:center; font-size:28px; }
   @keyframes notifPulse { 0%,100% { box-shadow:0 10px 30px rgba(0,0,0,.25), 0 0 0 0 rgba(220,38,38,.55); } 50% { box-shadow:0 10px 30px rgba(0,0,0,.25), 0 0 0 14px rgba(220,38,38,0); } }
@@ -802,21 +810,39 @@ async function loadUsers() {
   const r = await api('listUsers');
   if (!r.ok) return $('userList').innerHTML = `<div class="msg err">${esc(r.error)}</div>`;
   usersCache = r.users;
-  $('userList').innerHTML = usersCache.map((u, i) => `
-    <div class="item"><div class="top"><span>${esc(u.username)} <span class="small">(${esc(u.role)})</span></span>
-    <button class="${u.aktif ? 'danger' : ''}" style="width:auto;padding:6px 10px;font-size:12px"
-      onclick="setAktif(${i}, ${!u.aktif})">${u.aktif ? 'Cabut Akses' : 'Beri Akses'}</button></div>
-    <div class="small">${u.aktif ? 'Aktif' : 'Belum aktif (menunggu persetujuan atau nonaktif)'}</div>
-    ${u.role === 'admin'
-      ? '<div class="small" style="margin-top:6px">Admin memiliki semua hak akses.</div>'
-      : `<div class="small" style="margin-top:8px">Hak akses:</div>
-         <div class="hak-grid" id="hak-${i}">${hakCheckboxesHtml(u.hak)}</div>
-         <button class="secondary" style="margin-top:8px;font-size:12px;padding:7px 10px;width:auto" onclick="saveHak(${i})">Simpan Hak</button>`}
-    <div class="row" style="margin-top:8px">
-      <input id="pin-${i}" inputmode="numeric" placeholder="PIN baru (4–8 digit)" style="font-size:13px;padding:7px 9px" />
-      <button class="secondary" style="width:auto;font-size:12px;padding:7px 10px" onclick="changePin(${i})">Ubah PIN</button>
-    </div>
-    </div>`).join('') || '<p class="small">Belum ada user.</p>';
+  renderUsers();
+}
+let openUserName = null; // user yang detailnya sedang dibuka
+function toggleUser(name) {
+  openUserName = openUserName === name ? null : name;
+  renderUsers();
+}
+function renderUsers() {
+  $('userList').innerHTML = usersCache.map((u, i) => {
+    const open = u.username === openUserName;
+    return `
+    <div class="item user-item">
+      <button class="user-head" onclick="toggleUser('${esc(u.username)}')" aria-expanded="${open}">
+        <span class="user-name">${esc(u.username)} <span class="small">(${esc(u.role)})</span></span>
+        <span class="user-status ${u.aktif ? 'on' : 'off'}">${u.aktif ? 'Aktif' : 'Belum aktif'}</span>
+        <span class="user-chev">${open ? '▾' : '▸'}</span>
+      </button>
+      ${open ? `
+        <div class="user-body">
+          <button class="${u.aktif ? 'danger' : ''}" style="width:auto;padding:6px 10px;font-size:12px"
+            onclick="setAktif(${i}, ${!u.aktif})">${u.aktif ? 'Cabut Akses' : 'Beri Akses'}</button>
+          ${u.role === 'admin'
+            ? '<div class="small" style="margin-top:8px">Admin memiliki semua hak akses.</div>'
+            : `<div class="small" style="margin-top:8px">Hak akses:</div>
+               <div class="hak-grid" id="hak-${i}">${hakCheckboxesHtml(u.hak)}</div>
+               <button class="secondary" style="margin-top:8px;font-size:12px;padding:7px 10px;width:auto" onclick="saveHak(${i})">Simpan Hak</button>`}
+          <div class="row" style="margin-top:8px">
+            <input id="pin-${i}" inputmode="numeric" placeholder="PIN baru (4–8 digit)" style="font-size:13px;padding:7px 9px" />
+            <button class="secondary" style="width:auto;font-size:12px;padding:7px 10px" onclick="changePin(${i})">Ubah PIN</button>
+          </div>
+        </div>` : ''}
+    </div>`;
+  }).join('') || '<p class="small">Belum ada user.</p>';
 }
 async function addUser() {
   const hak = checkedHak('nHakGrid');
