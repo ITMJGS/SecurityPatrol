@@ -250,6 +250,7 @@
   <section id="adminView" class="hidden">
 
     <div id="tabUsersView" class="card">
+      <div id="addUserBox">
       <h2>Tambah User</h2>
       <div class="row">
         <div><label>Username</label><input id="nUser" /></div>
@@ -257,9 +258,9 @@
       </div>
       <label>Role</label>
       <select id="nRole"><option value="petugas">Petugas</option><option value="admin">Admin</option></select>
-      <label>Hak akses (untuk petugas)</label>
-      <div class="hak-grid" id="nHakGrid"></div>
+      <div class="hak-grid hidden" id="nHakGrid"></div>
       <div style="margin-top:12px"><button onclick="addUser()">Tambah & Beri Akses</button></div>
+      </div>
       <div id="userMsg" class="msg hidden"></div>
       <h2 style="margin-top:18px">Daftar User</h2>
       <div id="userList"></div>
@@ -867,6 +868,7 @@ async function loadUsers() {
   const r = await api('listUsers');
   if (!r.ok) return $('userList').innerHTML = `<div class="msg err">${esc(r.error)}</div>`;
   usersCache = r.users;
+  show($('addUserBox'), session.role === 'admin');
   renderUsers();
 }
 let openUserName = null; // user yang detailnya sedang dibuka
@@ -875,6 +877,7 @@ function toggleUser(name) {
   renderUsers();
 }
 function renderUsers() {
+  const isAdmin = session && session.role === 'admin';
   $('userList').innerHTML = usersCache.map((u, i) => {
     const open = u.username === openUserName;
     return `
@@ -886,13 +889,11 @@ function renderUsers() {
       </button>
       ${open ? `
         <div class="user-body">
-          <button class="${u.aktif ? 'danger' : ''}" style="width:auto;padding:6px 10px;font-size:12px"
-            onclick="setAktif(${i}, ${!u.aktif})">${u.aktif ? 'Cabut Akses' : 'Beri Akses'}</button>
+          ${isAdmin ? `<button class="${u.aktif ? 'danger' : ''}" style="width:auto;padding:6px 10px;font-size:12px"
+            onclick="setAktif(${i}, ${!u.aktif})">${u.aktif ? 'Cabut Akses' : 'Beri Akses'}</button>` : ''}
           ${u.role === 'admin'
             ? '<div class="small" style="margin-top:8px">Admin memiliki semua hak akses.</div>'
-            : `<div class="small" style="margin-top:8px">Hak akses:</div>
-               <div class="hak-grid" id="hak-${i}">${hakCheckboxesHtml(u.hak)}</div>
-               <button class="secondary" style="margin-top:8px;font-size:12px;padding:7px 10px;width:auto" onclick="saveHak(${i})">Simpan Hak</button>`}
+            : `<div class="small" style="margin-top:8px">Hak akses: Scan Patroli, Laporan, Kelola User (akun sendiri).</div>`}
           <div class="row" style="margin-top:8px">
             <input id="pin-${i}" inputmode="numeric" placeholder="PIN baru (4–8 digit)" style="font-size:13px;padding:7px 9px" />
             <button class="secondary" style="width:auto;font-size:12px;padding:7px 10px" onclick="changePin(${i})">Ubah PIN</button>
@@ -1128,7 +1129,7 @@ function stopBeepLoop() {
 }
 function startPolling() {
   stopPolling();
-  if (!hasHak('users')) return;
+  if (!hasHak('users') || session.role !== 'admin') return;
   checkPendaftar();
   pollTimer = setInterval(checkPendaftar, 20000);
 }
